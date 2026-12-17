@@ -21,40 +21,28 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Restore the complete website source and assets from the exported ZIP.
       - name: Restore website source
-        run: |
-          unzip -o almond-progress-official-fanbase.zip -x '.aistudio/*' 'dist/*' -d .
+        run: unzip -o almond-progress-official-fanbase.zip -x '.aistudio/*' 'dist/*' -d .
 
-      - name: Configure GitHub Pages paths and static fallback
+      - name: Configure Vite for GitHub Pages
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           vite = Path("vite.config.ts")
           source = vite.read_text()
-          source = source.replace("    return {\n", "    return {\n      base: '/ampg-webb/',\n", 1)
+          if not re.search(r"\bbase\s*:", source):
+              source = source.replace("return {", "return {\n    base: '/ampg-webb/',", 1)
           vite.write_text(source)
 
-          app = Path("src/App.tsx")
-          source = app.read_text()
-          source = source.replace("<BrowserRouter>", '<BrowserRouter basename="/ampg-webb">', 1)
-          app.write_text(source)
-
-          cms = Path("src/services/cmsService.ts")
-          source = cms.read_text()
-          old = """  const response = await fetch('/api/public');
-          if (!response.ok) {
-            throw new Error('Failed to load public content');
-          }
-          const json = (await response.json()) as { data: CmsDatabase; mode: 'local-preview' };
-          return json;"""
-          new = """  // GitHub Pages is static hosting and does not run the Express /api server.
-          // Keep the site readable with bundled CMS data if remote CMS is unavailable.
-          return { data: INITIAL_CMS_DATA, mode: 'local-preview' };"""
-          if old not in source:
-              raise SystemExit("Could not find expected CMS fallback block; stopping deployment.")
-          cms.write_text(source.replace(old, new, 1))
+          # Apply a router basename only when this project uses BrowserRouter.
+          for app in [Path("src/App.tsx"), Path("src/main.tsx")]:
+              if app.exists():
+                  source = app.read_text()
+                  if "BrowserRouter" in source and "basename=" not in source:
+                      source = source.replace("<BrowserRouter>", '<BrowserRouter basename="/ampg-webb">', 1)
+                      app.write_text(source)
           PY
 
       - name: Setup Bun
